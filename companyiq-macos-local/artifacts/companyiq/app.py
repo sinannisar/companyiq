@@ -10,10 +10,11 @@ from ui.state import get_service, owner  # noqa: E402
 from ui.theme import apply_theme  # noqa: E402
 
 apply_theme()
-owner()
+session_owner = owner()
 
 try:
     service = get_service()
+    service.touch_session(session_owner)
     configured = service.configuration()["configured"]
 except CompanyIQError as exc:
     st.error(str(exc), icon=":material/error:")
@@ -50,9 +51,9 @@ with st.sidebar:
     )
     st.markdown(f'<div class="ciq-side-note">{status}</div>', unsafe_allow_html=True)
     st.markdown(
-        '<div class="ciq-side-note"><b>Private session, not an account.</b> '
-        "Your documents are tied to this browser session. A new session starts empty, "
-        "and earlier documents cannot be recovered from it.</div>",
+        f'<div class="ciq-side-note"><b>Private session, not an account.</b> '
+        f"Documents are isolated to this browser session. Erase them from Documents, "
+        f"or they are automatically removed after {service.settings.session_retention_days} days of inactivity.</div>",
         unsafe_allow_html=True,
     )
 

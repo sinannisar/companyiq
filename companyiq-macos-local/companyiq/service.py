@@ -3,6 +3,7 @@
 import re
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 
 from companyiq.config import CompanyIQError, DocumentError, Settings
 from companyiq.documents import chunk_pages, extract_pdf, fingerprint, safe_filename
@@ -19,7 +20,10 @@ class CompanyIQService:
         self.repository = repository if repository is not None else Repository(settings.data_dir / "manifest.sqlite3")
         self.vectors = vectors if vectors is not None else VectorStore(settings.data_dir / "chroma")
         self.lock = threading.RLock()
+        self._last_retention_sweep = 0.0
         self.repository.recover_processing()
+        self._sweep_expired_sessions()
+        self._last_retention_sweep = time.monotonic()
 
     @staticmethod
     def validate_owner(owner: str):
@@ -32,8 +36,57 @@ class CompanyIQService:
             for name in (
                 "provider", "provider_name", "api_key_name", "configured", "chat_model", "embedding_model", "max_upload_mb",
                 "max_pages", "max_documents", "chunk_size", "chunk_overlap", "top_k", "min_similarity",
+                "session_daily_question_limit", "global_daily_question_limit",
+                "session_daily_embedding_chunk_limit", "global_daily_embedding_chunk_limit",
+                "session_retention_days",
             )
         }
+
+    def _sweep_expired_sessions(self):
+        now_utc = datetime.now(timezone.utc)
+        cutoff = (now_utc - timedelta(days=self.settings.session_retention_days)).isoformat()
+        for expired_owner in self.repository.expired_sessions(cutoff):
+            for document in self.repository.list_documents(expired_owner):
+                self.vectors.delete_document(
+                    expired_owner, document["indexed_model"], document["id"]
+                )
+            self.repository.delete_session(expired_owner)
+        usage_cutoff = (now_utc.date() - timedelta(days=90)).isoformat()
+        self.repository.purge_old_usage(usage_cutoff)
+
+    def touch_session(self, owner: str):
+        self.validate_owner(owner)
+        with self.lock:
+            if time.monotonic() - self._last_retention_sweep >= 3600:
+                self._sweep_expired_sessions()
+                self._last_retention_sweep = time.monotonic()
+            self.repository.touch_session(owner)
+
+    def delete_session(self, owner: str):
+        self.validate_owner(owner)
+        with self.lock:
+            try:
+                for document in self.repository.list_documents(owner):
+                    self.vectors.delete_document(
+                        owner, document["indexed_model"], document["id"]
+                    )
+                self.repository.delete_session(owner)
+            except Exception:
+                raise CompanyIQError(
+                    "Could not remove all data for this session. Please retry."
+                ) from None
+
+    def _reserve_usage(self, owner: str, kind: str, amount: int):
+        day = datetime.now(timezone.utc).date().isoformat()
+        if kind == "questions":
+            per_session = self.settings.session_daily_question_limit
+            global_limit = self.settings.global_daily_question_limit
+        else:
+            per_session = self.settings.session_daily_embedding_chunk_limit
+            global_limit = self.settings.global_daily_embedding_chunk_limit
+        self.repository.reserve_usage(
+            owner, day, kind, amount, per_session, global_limit
+        )
 
     def list_documents(self, owner: str) -> list[dict]:
         self.validate_owner(owner)
@@ -81,6 +134,7 @@ class CompanyIQService:
                 if len(chunks) > 1500:
                     raise DocumentError("This PDF generates too many chunks. Use a larger chunk size or split the PDF.")
                 emit(0.20, f"Created {len(chunks)} page-aware chunks")
+                self._reserve_usage(owner, "embedding_chunks", len(chunks))
                 embeddings = self.provider.embed(
                     [chunk.text for chunk in chunks],
                     task_type="RETRIEVAL_DOCUMENT",
@@ -131,13 +185,13 @@ class CompanyIQService:
         if len(question) > 2000:
             raise CompanyIQError("Keep your question under 2,000 characters.")
         started = time.monotonic()
-        question_id = self.repository.add_question(owner, question)
         history = history or []
-        self.repository.activity(owner, "question", "Asked a question", question[:120])
+        question_id = None
 
         def result(answer=INSUFFICIENT, sources=None, retrieved_count=0):
             sources = sources or []
-            self.repository.answer_question(owner, question_id, bool(sources))
+            if question_id is not None:
+                self.repository.answer_question(owner, question_id, bool(sources))
             return {
                 "question": question, "answer": answer, "supported": bool(sources),
                 "sources": [source.to_dict() for source in sources],
@@ -154,8 +208,13 @@ class CompanyIQService:
             if document_ids is not None:
                 ready = [doc for doc in ready if doc["id"] in document_ids]
             if not ready:
+                question_id = self.repository.add_question(owner, question)
+                self.repository.activity(owner, "question", "Asked a question", question[:120])
                 return result()
             self.provider.require_configuration()
+            self._reserve_usage(owner, "questions", 1)
+            question_id = self.repository.add_question(owner, question)
+            self.repository.activity(owner, "question", "Asked a question", question[:120])
             standalone_question = self.provider.rewrite(question, history)
             embedding = self.provider.embed([standalone_question], task_type="RETRIEVAL_QUERY")[0]
             try:

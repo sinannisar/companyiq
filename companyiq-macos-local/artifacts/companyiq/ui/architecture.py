@@ -30,8 +30,16 @@ def render() -> None:
                 ("Default overlap", f"{config['chunk_overlap']} chars"),
                 ("Retrieved passages (top k)", str(config["top_k"])),
                 ("Minimum similarity", f"{config['min_similarity']:.2f}"),
+                ("Questions per session / UTC day", str(config["session_daily_question_limit"])),
+                ("Questions across demo / UTC day", str(config["global_daily_question_limit"])),
+                ("Embedding chunks per session / UTC day", str(config["session_daily_embedding_chunk_limit"])),
+                ("Embedding chunks across demo / UTC day", str(config["global_daily_embedding_chunk_limit"])),
+                ("Data removal after inactivity", f"{config['session_retention_days']} days"),
             ])
-            st.caption("Key presence only; credentials are not verified until a request is made.")
+            st.caption(
+                "Key presence only; credentials are not verified until a request is made. "
+                "Daily limits are hard caps, not a promise of provider cost."
+            )
     with right:
         section("Grounding and citations")
         with st.container(border=True):
@@ -50,7 +58,7 @@ def render() -> None:
                 "- Each browser session gets a private random identifier. It is **not an account login**.\n"
                 "- A new session starts empty. Metadata and embeddings persist on disk but cannot be "
                 "recovered without the original session.\n"
-                f"- The {config['provider_name']} key is read from Replit Secrets and never displayed."
+                f"- The {config['provider_name']} key is read from app Secrets or the environment and never displayed."
                 f"\n- Extracted text is sent to {config['provider_name']} for embeddings; retrieved excerpts are sent for answers. "
                 "Only upload documents you are authorized to share with that provider."
                 + ("\n- Gemini free-tier content may be used by Google to improve its products. "

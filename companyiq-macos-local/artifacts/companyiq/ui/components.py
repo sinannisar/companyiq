@@ -45,9 +45,10 @@ def badge(kind: str, label: str | None = None) -> str:
 
 def setup_banner(compact: bool = False, provider_name: str = "Gemini", key_name: str = "GEMINI_API_KEY") -> None:
     steps = (
-        "<ol><li>Open the <b>Secrets</b> tool in your Replit workspace.</li>"
+        "<ol><li>Open this app's <b>Settings → Secrets</b> in Streamlit Community Cloud "
+        "(or use an environment variable locally).</li>"
         f"<li>Add a secret named <code>{escape(key_name)}</code> from your AI provider's API console.</li>"
-        "<li>Restart the app. The key is read from the environment and never shown here.</li></ol>"
+        "<li>Restart the app. The key is never shown in the interface.</li></ol>"
     )
     st.markdown(
         f'<div class="ciq-setup"><div class="ciq-setup-t">{escape(provider_name)} API key not configured</div>'
