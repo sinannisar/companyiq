@@ -50,7 +50,7 @@ def render() -> None:
             done_q = stats["questions"] > 0
             steps = [
                 (config["configured"], f"Configure the {config['provider_name']} key",
-                 f"Add {config['api_key_name']} in Replit Secrets."),
+                 f"Add {config['api_key_name']} in this app's Settings → Secrets."),
                 (done_docs, "Index a document", "Upload a PDF or index the fictional sample handbook."),
                 (done_q, "Ask a question", "Every answer cites the source file and page."),
             ]

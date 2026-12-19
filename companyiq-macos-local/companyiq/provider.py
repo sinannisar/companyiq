@@ -68,7 +68,7 @@ ANSWER_SCHEMA = {
 def safe_provider_error(exc: Exception) -> ProviderError:
     # Never forward provider payloads, request headers, or API key fragments.
     if isinstance(exc, AuthenticationError):
-        return ProviderError("OpenAI rejected the API key. Update OPENAI_API_KEY in Replit Secrets and restart the app.")
+        return ProviderError("OpenAI rejected the API key. Update OPENAI_API_KEY in app Settings → Secrets and restart.")
     if isinstance(exc, RateLimitError):
         return ProviderError("OpenAI rate limit or quota reached. Check your API billing/quota, then retry.")
     if isinstance(exc, (APITimeoutError, APIConnectionError)):
@@ -88,7 +88,7 @@ class OpenAIProvider:
         if self._client is None:
             if not self.settings.api_key:
                 raise ConfigurationError(
-                    "AI is not configured. Add OPENAI_API_KEY in Replit Tools → Secrets, "
+                    "AI is not configured. Add OPENAI_API_KEY in app Settings → Secrets, "
                     "then restart the app. PDF previews and the sample download work without a key."
                 )
             self._client = OpenAI(
@@ -195,7 +195,7 @@ def safe_gemini_error(exc: Exception) -> ProviderError:
     if isinstance(exc, genai_errors.APIError):
         status = getattr(exc, "code", None)
         if status in (401, 403):
-            return ProviderError("Gemini rejected the API key. Check GEMINI_API_KEY in Replit Secrets.")
+            return ProviderError("Gemini rejected the API key. Check GEMINI_API_KEY in app Settings → Secrets.")
         if status == 429:
             return ProviderError(
                 "Gemini free-tier quota or rate limit reached. Check Google AI Studio usage and retry later."
@@ -220,7 +220,7 @@ class GeminiProvider:
         if self._client is None:
             if not self.settings.gemini_api_key:
                 raise ConfigurationError(
-                    "Gemini is not configured. Add GEMINI_API_KEY in Replit Tools → Secrets, "
+                    "Gemini is not configured. Add GEMINI_API_KEY in app Settings → Secrets, "
                     "then restart the app. PDF previews and the sample download work without a key."
                 )
             self._client = genai.Client(api_key=self.settings.gemini_api_key)

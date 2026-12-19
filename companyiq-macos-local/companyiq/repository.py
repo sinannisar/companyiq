@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from companyiq.config import DocumentError, DuplicateDocumentError
+from companyiq.config import DocumentError, DuplicateDocumentError, UsageLimitError
 
 
 def now() -> str:
@@ -57,6 +57,17 @@ class Repository:
                     title TEXT NOT NULL,
                     detail TEXT NOT NULL,
                     created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS sessions (
+                    owner TEXT PRIMARY KEY,
+                    last_seen TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS daily_usage (
+                    owner TEXT NOT NULL,
+                    day TEXT NOT NULL,
+                    questions INTEGER NOT NULL DEFAULT 0,
+                    embedding_chunks INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(owner, day)
                 );
                 CREATE INDEX IF NOT EXISTS documents_owner ON documents(owner);
                 CREATE INDEX IF NOT EXISTS questions_owner ON questions(owner);
@@ -139,6 +150,79 @@ class Repository:
     def delete(self, owner: str, document_id: str):
         with self.connection() as db:
             db.execute("DELETE FROM documents WHERE owner=? AND id=?", (owner, document_id))
+
+    def delete_session(self, owner: str):
+        with self.connection() as db:
+            db.execute("DELETE FROM documents WHERE owner=?", (owner,))
+            db.execute("DELETE FROM questions WHERE owner=?", (owner,))
+            db.execute("DELETE FROM activity WHERE owner=?", (owner,))
+            db.execute("DELETE FROM daily_usage WHERE owner=?", (owner,))
+            db.execute("DELETE FROM sessions WHERE owner=?", (owner,))
+
+    def touch_session(self, owner: str):
+        with self.connection() as db:
+            db.execute(
+                """INSERT INTO sessions(owner,last_seen) VALUES (?,?)
+                   ON CONFLICT(owner) DO UPDATE SET last_seen=excluded.last_seen""",
+                (owner, now()),
+            )
+
+    def expired_sessions(self, cutoff: str) -> list[str]:
+        with self.connection() as db:
+            # Backfill sessions created before the retention table existed.
+            db.execute(
+                """INSERT OR IGNORE INTO sessions(owner,last_seen)
+                   SELECT owner,MAX(last_seen) FROM (
+                     SELECT owner,uploaded_at AS last_seen FROM documents
+                     UNION ALL SELECT owner,created_at FROM questions
+                     UNION ALL SELECT owner,created_at FROM activity
+                   ) GROUP BY owner"""
+            )
+            rows = db.execute(
+                "SELECT owner FROM sessions WHERE last_seen < ?", (cutoff,)
+            ).fetchall()
+        return [row["owner"] for row in rows]
+
+    def reserve_usage(
+        self, owner: str, day: str, kind: str, amount: int,
+        session_limit: int, global_limit: int,
+    ):
+        columns = {"questions": "questions", "embedding_chunks": "embedding_chunks"}
+        column = columns.get(kind)
+        if column is None or amount <= 0:
+            raise ValueError("Invalid usage reservation.")
+        global_owner = "__global__"
+        with self.connection() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO daily_usage(owner,day) VALUES (?,?)",
+                (owner, day),
+            )
+            db.execute(
+                "INSERT OR IGNORE INTO daily_usage(owner,day) VALUES (?,?)",
+                (global_owner, day),
+            )
+            session_update = db.execute(
+                f"""UPDATE daily_usage SET {column}={column}+?
+                    WHERE owner=? AND day=? AND {column}+? <= ?""",
+                (amount, owner, day, amount, session_limit),
+            )
+            if session_update.rowcount != 1:
+                raise UsageLimitError(
+                    "This session reached its daily AI usage limit. Try again tomorrow."
+                )
+            global_update = db.execute(
+                f"""UPDATE daily_usage SET {column}={column}+?
+                    WHERE owner=? AND day=? AND {column}+? <= ?""",
+                (amount, global_owner, day, amount, global_limit),
+            )
+            if global_update.rowcount != 1:
+                raise UsageLimitError(
+                    "CompanyIQ reached its daily public-demo usage limit. Try again tomorrow."
+                )
+
+    def purge_old_usage(self, cutoff_day: str):
+        with self.connection() as db:
+            db.execute("DELETE FROM daily_usage WHERE day < ?", (cutoff_day,))
 
     def activity(self, owner: str, kind: str, title: str, detail: str = ""):
         with self.connection() as db:

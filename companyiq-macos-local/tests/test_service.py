@@ -1,10 +1,14 @@
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from companyiq.config import CompanyIQError, ConfigurationError, DuplicateDocumentError, ProviderError, Settings
+from companyiq.config import (
+    CompanyIQError, ConfigurationError, DuplicateDocumentError, ProviderError,
+    Settings, UsageLimitError,
+)
 from companyiq.provider import OpenAIProvider
 from companyiq.service import CompanyIQService
 from conftest import OWNER_A, OWNER_B
@@ -150,3 +154,96 @@ def test_invalid_session_identifier_rejected(service, owner):
 def test_no_raw_pdf_bytes_written_to_storage(service, pdf):
     service.ingest(OWNER_A, "a.pdf", pdf)
     assert not list(service.settings.data_dir.rglob("*.pdf"))
+
+
+def test_daily_usage_caps_apply_to_a_session_and_the_whole_demo(settings, mock_client):
+    settings = replace(
+        settings,
+        session_daily_question_limit=2,
+        global_daily_question_limit=2,
+    )
+    service = CompanyIQService(
+        settings, provider=OpenAIProvider(settings, client=mock_client)
+    )
+    today = datetime.now(timezone.utc).date().isoformat()
+    usage = service.repository.reserve_usage
+
+    usage(OWNER_A, today, "questions", 1, 2, 2)
+    usage(OWNER_A, today, "questions", 1, 2, 2)
+    with pytest.raises(UsageLimitError, match="session"):
+        usage(OWNER_A, today, "questions", 1, 2, 2)
+    with pytest.raises(UsageLimitError, match="public-demo"):
+        usage(OWNER_B, today, "questions", 1, 2, 2)
+
+
+def test_question_quota_blocks_provider_calls_before_recording_another_question(
+    settings, mock_client, pdf
+):
+    settings = replace(
+        settings,
+        session_daily_question_limit=1,
+        global_daily_question_limit=1,
+    )
+    service = CompanyIQService(
+        settings, provider=OpenAIProvider(settings, client=mock_client)
+    )
+    service.ingest(OWNER_A, "a.pdf", pdf)
+    first = service.ask(OWNER_A, "How much annual leave?")
+    assert first["sources"]
+    calls_after_first = mock_client.embeddings.create.call_count
+
+    with pytest.raises(UsageLimitError):
+        service.ask(OWNER_A, "What are the working hours?")
+    assert mock_client.embeddings.create.call_count == calls_after_first
+    assert service.dashboard(OWNER_A)["questions"] == 1
+
+
+def test_embedding_quota_blocks_provider_before_embedding(settings, mock_client, pdf):
+    settings = replace(
+        settings,
+        session_daily_embedding_chunk_limit=1,
+        global_daily_embedding_chunk_limit=1,
+    )
+    service = CompanyIQService(
+        settings, provider=OpenAIProvider(settings, client=mock_client)
+    )
+    with pytest.raises(UsageLimitError):
+        service.ingest(OWNER_A, "a.pdf", pdf)
+    mock_client.embeddings.create.assert_not_called()
+    assert service.list_documents(OWNER_A)[0]["status"] == "failed"
+
+
+def test_delete_session_removes_its_documents_activity_and_vectors(service, pdf):
+    owner_a_doc = service.ingest(OWNER_A, "a.pdf", pdf)
+    service.ask(OWNER_A, "How much annual leave?")
+    service.ingest(OWNER_B, "b.pdf", pdf)
+
+    service.delete_session(OWNER_A)
+
+    assert service.list_documents(OWNER_A) == []
+    assert service.dashboard(OWNER_A)["questions"] == 0
+    assert service.dashboard(OWNER_A)["recent_activity"] == []
+    assert service.list_documents(OWNER_B)[0]["name"] == "b.pdf"
+    records = service.vectors.collection(service.settings.embedding_model).get(
+        where={"document_id": owner_a_doc["id"]}
+    )
+    assert records["ids"] == []
+
+
+def test_expired_session_cleanup_removes_local_vectors_and_records(service, pdf):
+    document = service.ingest(OWNER_A, "old.pdf", pdf)
+    service.touch_session(OWNER_A)
+    expired = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat()
+    with service.repository.connection() as db:
+        db.execute(
+            "UPDATE sessions SET last_seen=? WHERE owner=?",
+            (expired, OWNER_A),
+        )
+
+    service._sweep_expired_sessions()
+
+    assert service.list_documents(OWNER_A) == []
+    records = service.vectors.collection(service.settings.embedding_model).get(
+        where={"document_id": document["id"]}
+    )
+    assert records["ids"] == []

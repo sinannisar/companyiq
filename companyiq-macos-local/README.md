@@ -166,11 +166,26 @@ is shown explicitly without provider payloads or secrets.
 No Gemini key is required to run the interface, inspect PDF text, download the
 sample handbook, or run basic tests.
 
+### Streamlit Community Cloud
+
+Deploy `companyiq-macos-local/app.py` from this repository. Add `GEMINI_API_KEY`
+as a top-level secret in the app's **Settings → Secrets** editor; local `.env`
+and process environment variables are also supported. Restart the app after
+changing secrets. Do not commit `.streamlit/secrets.toml` or paste a key into
+Python, chat, screenshots, or a test fixture.
+
+The public demo has hard defaults of **30 AI questions** and **500 embedded
+chunks per UTC day across the app**, plus lower per-session limits. These limits
+are stored in the app's local SQLite database; cloud storage resets may reset
+them, so also set provider-side quota/budget controls. They reduce casual abuse
+but are not authentication or a financial guarantee.
+
 ### Locally (Python 3.11+)
 
-From the repository root:
+From the outer GitHub clone, enter `companyiq-macos-local` first:
 
 ```bash
+cd companyiq-macos-local
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -186,10 +201,10 @@ uv sync --frozen
 uv run streamlit run app.py
 ```
 
-The Replit secret does not automatically transfer to your Mac. Add a Gemini API
-key to the local `.env` file, or export `GEMINI_API_KEY` in that terminal. Do
-not put keys in Python files, screenshots, Git commits, test fixtures, frontend
-fields, or chat. `.env` and private vector/manifest data are ignored by Git.
+Add a Gemini API key to the local `.env` file, or export `GEMINI_API_KEY` in
+that terminal. Do not put keys in Python files, screenshots, Git commits, test
+fixtures, frontend fields, or chat. `.env` and private vector/manifest data are
+ignored by Git.
 
 ### Configuration
 
@@ -205,6 +220,11 @@ fields, or chat. `.env` and private vector/manifest data are ignored by Git.
 | `CHUNK_OVERLAP` | `180` | Characters, less than half chunk size |
 | `RETRIEVAL_TOP_K` | `5` | Range 1–12 |
 | `MIN_SIMILARITY` | `0.30` | Cosine relevance threshold, range 0–1 |
+| `SESSION_DAILY_QUESTION_LIMIT` | `10` | Provider-backed questions per session per UTC day |
+| `GLOBAL_DAILY_QUESTION_LIMIT` | `30` | Hard question cap across this app per UTC day |
+| `SESSION_DAILY_EMBEDDING_CHUNK_LIMIT` | `250` | Embedding chunks per session per UTC day |
+| `GLOBAL_DAILY_EMBEDDING_CHUNK_LIMIT` | `500` | Hard embedding-chunk cap across this app per UTC day |
+| `SESSION_RETENTION_DAYS` | `30` | Remove inactive session data after this many days |
 
 The document upload screen also allows per-ingestion chunk-size/overlap changes.
 PDF limits: **20 MB**, **200 pages**, **30 ready documents per session**,
@@ -251,15 +271,12 @@ Coverage includes PDF extraction, scanned/encrypted/invalid file rejection,
 chunking/overlap/page metadata, vector retrieval, persistence, duplicate handling,
 owner isolation, selected-document restrictions, deletion, retry after failure,
 citations, fabricated references/quotes, unsupported questions, sanitized provider
-errors, missing-key behavior, and exclusion of assistant history from evidence.
+errors, missing-key behavior, daily usage caps, session deletion/expiry, and
+exclusion of assistant history from evidence.
 
-**Live smoke verification:** CompanyIQ has successfully indexed the fictional
-handbook with Gemini, answered leave and hours questions with the correct
-original PDF pages, abstained on the CEO salary question, and verified session
-isolation and vector deletion. This checks real API wiring and those sample
-cases; it does not prove general model faithfulness or guarantee ongoing free
-quota/model availability.
-Browser end-to-end automation is not included.
+Provider tests use mocks; they do not establish current Gemini model availability,
+live key validity, or live answer quality. Browser/device end-to-end automation
+is not included.
 
 ## Privacy and security model
 
@@ -270,6 +287,9 @@ Browser end-to-end automation is not included.
 - Shared resource caching caches the service, **never user-specific results**.
 - A new browser/Streamlit session starts empty. This is session isolation,
   **not authenticated user accounts** or durable account-based access.
+- Users can erase all documents, indexed passages, questions, and activity for
+  the current browser session. Inactive session data is removed after the
+  configured retention period (default 30 days) when cleanup runs.
 - Vectors, extracted text and the manifest persist locally. Original uploaded
   PDF bytes are processed in memory and not stored on disk; no temporary upload
   files require cleanup.
@@ -284,20 +304,20 @@ Browser end-to-end automation is not included.
 - Source excerpts are rendered as literal text, not active HTML. The static
   interface CSS/HTML never includes unescaped document content.
 - Deletion removes active manifest/vector records and clears the local chat
-  display. It is not a guarantee of forensic erasure from SQLite/Chroma storage,
-  provider retention, or filesystem backups.
+  display. It is not a guarantee of forensic erasure from provider retention or
+  filesystem backups.
 - Secret presence is visible; secret values and raw provider errors are not.
 
 ## Deployment and production limitations
 
 This is a single-process, single-machine **portfolio implementation** with local
-persistent ChromaDB and SQLite. Local storage persists across application restarts
-on the same disk. Do not assume a cloud deployment's local filesystem is durable,
-shared, or restored across deployments.
+ChromaDB and SQLite. Do not assume a cloud deployment's local filesystem is
+durable, shared, or restored across deployments. Daily caps use that same local
+database and can reset if the platform replaces it.
 
 Before accepting real multi-user production documents, add authenticated ownership,
-durable managed vector/document storage, retention/cleanup controls, encryption
-and organizational authorization, rate limits, audit trails, background ingestion
+durable managed vector/document storage, encryption and organizational authorization,
+distributed rate limits, audit trails, background ingestion
 jobs and a proper grounded-answer evaluation set. Do not publish sensitive
 documents into a demo.
 
@@ -308,9 +328,10 @@ Other limitations:
 - Semantic thresholds and top-k need tuning for the document domain.
 - API usage costs money and depends on quota, connectivity and model availability.
 - A global ingestion/search lock favors consistency over concurrent throughput.
-- Session ownership is deliberately not exposed or recoverable. If a session ends,
-  its old local records remain until an administrator cleans the demo's private
-  data directory; no cross-session retrieval is provided.
+- Session ownership is deliberately not exposed or recoverable. Manual deletion
+  requires the original active browser session; inactive data is removed after
+  the configured retention period when cleanup runs. No cross-session retrieval
+  is provided by the application.
 - Prompt injection mitigations and citation checks are defense-in-depth, not an
   absolute security or correctness guarantee.
 

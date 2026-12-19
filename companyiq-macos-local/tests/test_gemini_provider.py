@@ -122,6 +122,38 @@ def test_free_tier_defaults_are_selected(monkeypatch, tmp_path):
     assert "fake-key" not in repr(settings)
 
 
+def test_streamlit_cloud_secret_is_used_when_environment_is_unset(monkeypatch, tmp_path):
+    import streamlit as st
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("AI_PROVIDER", raising=False)
+    monkeypatch.setenv("COMPANYIQ_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        st,
+        "secrets",
+        {"GEMINI_API_KEY": "cloud-test-only", "AI_PROVIDER": "gemini"},
+        raising=False,
+    )
+
+    settings = Settings.from_env()
+    assert settings.configured
+    assert settings.gemini_api_key == "cloud-test-only"
+    assert "cloud-test-only" not in repr(settings)
+
+
+def test_environment_key_takes_precedence_over_streamlit_secret(monkeypatch, tmp_path):
+    import streamlit as st
+
+    monkeypatch.setattr(st, "secrets", {"GEMINI_API_KEY": "cloud-test-only"}, raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "environment-test-only")
+    monkeypatch.delenv("AI_PROVIDER", raising=False)
+    monkeypatch.setenv("COMPANYIQ_DATA_DIR", str(tmp_path))
+
+    settings = Settings.from_env()
+    assert settings.gemini_api_key == "environment-test-only"
+    assert "environment-test-only" not in repr(settings)
+
+
 def test_provider_switch_to_openai_keeps_existing_option(monkeypatch, tmp_path):
     monkeypatch.setenv("AI_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "fake-key")

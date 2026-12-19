@@ -31,6 +31,29 @@ def _delete(document_id: str) -> bool:
     return True
 
 
+def _delete_session_data() -> bool:
+    get_service().delete_session(owner())
+    return True
+
+
+@st.dialog("Delete all session data")
+def _confirm_delete_session() -> None:
+    st.warning(
+        "This permanently deletes every document, indexed passage, question, and activity "
+        "record from this browser session. It cannot be undone."
+    )
+    cancel, confirm = st.columns(2)
+    if cancel.button("Cancel", use_container_width=True):
+        st.rerun()
+    if confirm.button("Delete all session data", type="primary", icon=":material/delete:", use_container_width=True):
+        if safe_call(_delete_session_data):
+            clear_messages()
+            st.session_state["ciq_uploader"] = st.session_state.get("ciq_uploader", 0) + 1
+            st.session_state.pop("ciq_sample_preview", None)
+            st.session_state["ciq_flash"] = "All data for this session was deleted."
+            st.rerun()
+
+
 def _show_preview(name: str, info: dict) -> None:
     with st.container(border=True):
         st.markdown(badge("preview", "PDF preview - not indexed"), unsafe_allow_html=True)
@@ -82,7 +105,7 @@ def _upload_panel(config: dict) -> None:
         preview = c1.button("Preview PDF", icon=":material/visibility:", use_container_width=True, disabled=not files)
         index = c2.button("Index documents", icon=":material/upload:", type="primary", use_container_width=True,
                           disabled=not files or not configured,
-                          help=None if configured else f"Requires {config['api_key_name']} in Replit Secrets.")
+                          help=None if configured else f"Requires {config['api_key_name']} in app Settings → Secrets.")
         if preview and files:
             for f in files:
                 info = safe_call(get_service().inspect_pdf, f.name, f.getvalue())
@@ -108,7 +131,7 @@ def _sample_panel(configured: bool) -> None:
                 st.session_state["ciq_sample_preview"] = info
         if st.button("Index sample handbook", icon=":material/library_add:", type="primary",
                      use_container_width=True, disabled=not configured,
-                     help=None if configured else f"Requires {get_service().configuration()['api_key_name']} in Replit Secrets."):
+                     help=None if configured else f"Requires {get_service().configuration()['api_key_name']} in app Settings → Secrets."):
             config = get_service().configuration()
             _ingest([(SAMPLE_NAME, data)], config["chunk_size"], config["chunk_overlap"])
     if st.session_state.get("ciq_sample_preview"):
@@ -179,3 +202,11 @@ def render() -> None:
             st.rerun()
         return
     _library(docs)
+
+    with st.expander("Privacy and session data", icon=":material/lock:"):
+        st.caption(
+            f"This browser session is not an account. Its stored data is automatically "
+            f"removed after {service.settings.session_retention_days} days of inactivity."
+        )
+        if st.button("Delete all session data", icon=":material/delete:", key="delete_session_data"):
+            _confirm_delete_session()
