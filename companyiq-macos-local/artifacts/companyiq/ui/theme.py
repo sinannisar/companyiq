@@ -162,17 +162,96 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover { border-color: var(--line
 .ciq-kv div { padding:.42rem 0; border-bottom:1px solid var(--line); }
 .ciq-kv .k { color:var(--ink-soft); } .ciq-kv .v { font-family:'IBM Plex Mono',monospace; color:var(--navy-900); text-align:right; }
 
-/* Buttons */
-.stButton > button, .stDownloadButton > button, .stFormSubmitButton > button {
-  border-radius:8px; font-weight:500; border:1px solid var(--line-strong);
-  transition: transform .12s ease, box-shadow .15s ease, background .15s ease, border-color .15s ease;
+/* Buttons
+   Set the complete state palette instead of inheriting Streamlit's system theme.
+   The data-testid selectors cover newer Streamlit button markup; the class
+   selectors retain compatibility with versions that use the older structure. */
+.stButton > button,
+.stDownloadButton > button,
+.stFormSubmitButton > button,
+button[data-testid^="stBaseButton-"] {
+  appearance:none;
+  border-radius:8px !important;
+  font-family:'IBM Plex Sans', system-ui, sans-serif !important;
+  font-weight:500 !important;
+  background-color:var(--card) !important;
+  border:1px solid var(--line-strong) !important;
+  color:var(--ink) !important;
+  box-shadow:none;
+  transition:transform .12s ease, box-shadow .15s ease, background-color .15s ease, border-color .15s ease, color .15s ease;
 }
-.stButton > button:hover, .stDownloadButton > button:hover { border-color: var(--signal); color: var(--signal-ink); transform: translateY(-1px); }
-.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primary"] {
-  background: var(--navy-900); border-color: var(--navy-900); color:#fff;
+
+/* Primary actions keep the same navy/white contrast in every browser theme. */
+.stButton > button[kind="primary"],
+.stFormSubmitButton > button[kind="primary"],
+button[data-testid="stBaseButton-primary"] {
+  background-color:var(--navy-900) !important;
+  border-color:var(--navy-900) !important;
+  color:#FFFFFF !important;
 }
-.stButton > button[kind="primary"]:hover { background: var(--signal); border-color: var(--signal); color:#fff; box-shadow: 0 6px 16px -8px rgba(37,99,235,.6); }
-.stButton > button:disabled { transform:none; opacity:.55; }
+
+/* Hover is limited to devices that actually have a precise hover pointer. */
+@media (hover:hover) and (pointer:fine) {
+  .stButton > button:not([kind="primary"]):not([data-testid="stBaseButton-primary"]):not(:disabled):hover,
+  .stDownloadButton > button:not(:disabled):hover,
+  .stFormSubmitButton > button:not([kind="primary"]):not([data-testid="stBaseButton-primary"]):not(:disabled):hover,
+  button[data-testid="stBaseButton-secondary"]:not(:disabled):hover {
+    background-color:var(--signal-soft) !important;
+    border-color:var(--signal) !important;
+    color:var(--signal-ink) !important;
+    transform:translateY(-1px);
+    box-shadow:0 4px 12px -8px rgba(11,29,61,.35);
+  }
+  .stButton > button[kind="primary"]:not(:disabled):hover,
+  .stFormSubmitButton > button[kind="primary"]:not(:disabled):hover,
+  button[data-testid="stBaseButton-primary"]:not(:disabled):hover {
+    background-color:var(--signal) !important;
+    border-color:var(--signal) !important;
+    color:#FFFFFF !important;
+    transform:translateY(-1px);
+    box-shadow:0 6px 16px -8px rgba(37,99,235,.6);
+  }
+}
+
+.stButton > button:active,
+.stDownloadButton > button:active,
+.stFormSubmitButton > button:active,
+button[data-testid^="stBaseButton-"]:active {
+  background-color:var(--signal-soft) !important;
+  border-color:var(--signal) !important;
+  color:var(--signal-ink) !important;
+  transform:translateY(0);
+  box-shadow:inset 0 1px 2px rgba(11,29,61,.12);
+}
+.stButton > button[kind="primary"]:active,
+.stFormSubmitButton > button[kind="primary"]:active,
+button[data-testid="stBaseButton-primary"]:active {
+  background-color:var(--signal-ink) !important;
+  border-color:var(--signal-ink) !important;
+  color:#FFFFFF !important;
+}
+
+.stButton > button:focus-visible,
+.stDownloadButton > button:focus-visible,
+.stFormSubmitButton > button:focus-visible,
+button[data-testid^="stBaseButton-"]:focus-visible {
+  outline:3px solid var(--signal) !important;
+  outline-offset:2px;
+  box-shadow:0 0 0 3px rgba(37,99,235,.18);
+}
+
+.stButton > button:disabled,
+.stDownloadButton > button:disabled,
+.stFormSubmitButton > button:disabled,
+button[data-testid^="stBaseButton-"]:disabled {
+  background-color:#E9EDF4 !important;
+  border-color:#D5DDEA !important;
+  color:var(--ink-soft) !important;
+  cursor:not-allowed;
+  opacity:1;
+  transform:none;
+  box-shadow:none;
+}
 
 /* Chat */
 div[data-testid="stChatMessage"] { background: var(--card); border:1px solid var(--line); border-radius:12px; padding: .9rem 1rem; }
