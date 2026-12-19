@@ -1,0 +1,24 @@
+[project]
+name = "repl-nix-workspace"
+version = "0.1.0"
+description = "Add your description here"
+authors = [
+    { name = "sinannisar", email = "142404898+sinannisar@users.noreply.github.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "chromadb>=1.0,<2",
+    "google-genai>=1.50,<2",
+    "openai>=2,<3",
+    "pymupdf>=1.26,<2",
+    "pytest>=8,<10",
+    "python-dotenv>=1,<2",
+    "streamlit>=1.50,<2",
+]
+
+[project.scripts]
+repl-nix-workspace = "repl_nix_workspace:main"
+
+[build-system]
+requires = ["uv_build>=0.13.4,<0.14.0"]
+build-backend = "uv_build"
